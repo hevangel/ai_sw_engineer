@@ -12,7 +12,7 @@ on RTL completion.
 | Board revision | Stock board with five 4001 and two 4002. The exact PCB revision and date are not known to this project (the ai_hw_engineer reconstruction dates it to October 1971 without a month) | Assumption A1 |
 | CPU | Intel 4004, 4-bit, 12-bit program counter, 3-level hardware return stack, 16 index registers, 4-bit accumulator, carry | MCS-4 data sheet |
 | Program ROM | 5 x 4001 = 1280 bytes at 0x000-0x4FF, chip selected by address bits 11:8. The emulator also accepts up to 4096 bytes (16 x 4001) for compiled images | `../../platform/memory_map.md` |
-| Data RAM | 2 x 4002 (variant -1): 4 registers x (16 character + 4 status nibbles) each, addressed by SRC. 160 nibbles of working storage | same |
+| Data RAM | 2 x 4002 (variant -1) by default, or 2 to 16 x 4002 with `--ram N` (xl board): 4 registers x (16 character + 4 status nibbles) each, addressed by SRC. 160 nibbles per chip | same |
 | Clock | About 740 kHz, 8 clocks per instruction cycle. One emulated instruction cycle is one chip `run_cycle`; a drum half-spin is 1481 of them | `../README.md`, `spec.md`; pacing is a reference value, not a motor model |
 | Buses | 4-bit multiplexed data bus, CM-ROM and CM-RAM control lines, TEST pin input | MCS-4 data sheet |
 | Reset | All chips rebuilt, PC 0, registers and RAM cleared, printer and keyboard state cleared. No reset circuit is modelled in more detail | `Emulator::reset` |
@@ -25,10 +25,10 @@ on RTL completion.
 
 ## Unsupported options
 
-XL board (16 x 4002 with bank switching), more than two RAM chips, a graphical
-front panel, drum motor dynamics, transistor-level timing and the optional
-parts of the 141-PF family (other models). The platform runner handles the XL
-board.
+ROM bank switching (images over 4096 bytes; the platform runner handles that
+variant), a graphical front panel, drum motor dynamics, transistor-level timing and the optional
+parts of the 141-PF family (other models). The 16-chip RAM layout
+(`--ram 16`) is supported.
 
 ## Assumptions
 

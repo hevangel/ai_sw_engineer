@@ -103,15 +103,37 @@ are computed by the firmware host core, which shares no code with this crate.
 BUSICOM_ROM=/path/to/rom_141pf_combined.bin \
   cargo test --manifest-path system/busicom_141pf/emulator/Cargo.toml \
   --test random_replay random_corpus_replays_original_rom -- --ignored
-# CLI equivalent for the same corpus (a few minutes):
-py system/busicom_141pf/platform/scripts/build_schedule.py \
+# CLI equivalent, split per example over all cores (about 90 s on 8 cores):
+python3 system/busicom_141pf/platform/scripts/build_schedule.py \
   system/busicom_141pf/firmware/oracle/random_calculator_tests.json \
-  -o /tmp/busicom_random.schedule
-system/busicom_141pf/emulator/target/release/busicom-emulator.exe \
-  /path/to/rom_141pf_combined.bin /tmp/busicom_random.schedule > /tmp/busicom_random.trace
-py system/busicom_141pf/platform/scripts/compare_oracle.py \
-  /tmp/busicom_random.trace system/busicom_141pf/firmware/oracle/random_calculator_tests.json
+  -o build/random.sched
+system/busicom_141pf/platform/scripts/run_sharded.sh \
+  system/busicom_141pf/emulator/target/release/busicom-emulator \
+  /path/to/rom_141pf_combined.bin build/random.sched build/random.trace
+python3 system/busicom_141pf/platform/scripts/compare_oracle.py \
+  build/random.trace system/busicom_141pf/firmware/oracle/random_calculator_tests.json
 ```
+
+## Drum-phase sweep
+
+`examples/drum_sweep.rs` delays the first key of one example by every
+machine-cycle offset in one drum revolution (0..38506 cycles) and requires the
+printed tape and lamps to equal the committed original-ROM oracle at each
+offset. It is the deterministic gate for the printer timing race described in
+the [failure note](../../../failure_notes/2026-11-20-busicom-141pf-compiled-firmware-random-divergences.md).
+
+```bash
+cargo build --release --manifest-path system/busicom_141pf/emulator/Cargo.toml --example drum_sweep
+system/busicom_141pf/emulator/target/release/examples/drum_sweep \
+  build/gate/rom.bin build/gate/manual.sched \
+  system/busicom_141pf/firmware/oracle/rom_port_trace.txt --example 4-2 --stride 37
+```
+
+## Gate
+
+`scripts/gate.sh` runs build, tests, fmt, clippy, the manual and random
+replays, and a sweep. It prints one `PASS`/`FAIL` line per check; full logs go to
+`build/gate/`. Set `BUSICOM_FIRMWARE` to add the compiled-image checks.
 
 The [verification record](report/verification.md) records the completed
 42/42 original-ROM replay and exact release-CLI trace comparison.
