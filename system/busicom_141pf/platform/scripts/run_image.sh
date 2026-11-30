@@ -100,8 +100,10 @@ fi
 case "$sim" in
 primary)
     command -v verilator >/dev/null || fail "verilator not on PATH (run in the ai-hw-engineer image)"
-    [[ -d $AI_HW_ENGINEER/design/intel_4004 ]] || fail "ai_hw_engineer RTL not found at $AI_HW_ENGINEER"
+    # ai_hw_engineer moved the MCS-4 chips under design/intel_mcs4/; accept both.
     des="$AI_HW_ENGINEER/design"
+    [[ -d $des/intel_mcs4/intel_4004 ]] && des="$des/intel_mcs4"
+    [[ -d $des/intel_4004 ]] || fail "ai_hw_engineer RTL not found at $AI_HW_ENGINEER"
     sysrtl="$AI_HW_ENGINEER/system/busicom_141pf"
     # split image into the 256-byte 4001 masks the board reads from ./src/rom
     mkdir -p "$WORK/src/rom"

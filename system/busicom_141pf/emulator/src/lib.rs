@@ -117,6 +117,22 @@ impl Emulator {
         Ok(rows)
     }
 
+    /// Run `cycles` machine cycles with no key held. Shifts the drum phase the
+    /// firmware sees by single cycles (drum-phase sweep).
+    pub fn idle(
+        &mut self,
+        precision: u8,
+        rounding: u8,
+        cycles: usize,
+    ) -> Result<Vec<String>, String> {
+        validate_inputs(precision, rounding, 0)?;
+        let mut rows = Vec::new();
+        for _ in 0..cycles {
+            self.step_cycle(precision, rounding, 0, &mut rows);
+        }
+        Ok(rows)
+    }
+
     /// Run one chip machine cycle (one 4004 instruction cycle) and its board
     /// I/O. Every 1481st cycle the drum advances one half-spin.
     pub(crate) fn step_cycle(

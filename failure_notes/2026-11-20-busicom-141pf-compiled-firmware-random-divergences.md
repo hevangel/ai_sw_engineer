@@ -66,11 +66,12 @@ Not run: the RTL primary executor; a drum-phase sweep (below).
 
 - `emulator/tests/replay.rs::compiled_rust_firmware_replays_all_manual_examples`
   runs the compiled image on the emulator (opt-in, `BUSICOM_FIRMWARE`).
-- The random corpus replay of the compiled image should become a gate of
-  `toolchain/verify.sh`.
-- A race this narrow is found by chance, not by design: a test that starts a
-  print at every machine cycle of a drum revolution would find it
-  deterministically and is the right gate for the printer driver.
+- The random corpus replay of the compiled image is a gate: `toolchain/verify.sh`
+  step 6/6 runs the 1000-program corpus with `--ram 16` through
+  `platform/scripts/run_sharded.sh` and `compare_oracle.py`.
+- Done: `emulator/examples/drum_sweep.rs` starts the first key at every
+  machine-cycle offset of one drum revolution. The gate runs it at stride 37;
+  the full stride-1 sweep result is in the verification record.
 - Debugging aids kept in the tree: `emulator/examples/ram_trace.rs` and
   `firmware/examples/ram_trace.rs` (per-key RAM diff, compiled vs host),
   `emulator/examples/hammer_trace.rs` (hammer and paper events with drum
