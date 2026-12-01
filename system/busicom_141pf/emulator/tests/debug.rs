@@ -106,3 +106,15 @@ fn xl_board_ram_banks_are_selected_by_dcl() {
     assert_eq!(emu.ram_char(0, 0, 0), Some(0));
     assert_eq!(emu.ram_char(16, 0, 0), None);
 }
+
+#[test]
+fn idle_runs_single_machine_cycles_without_a_key() {
+    // 0: LDM 5 (one cycle); 1: JUN 0x001 (two cycles, loops on itself).
+    let mut emu = probe(&[0xd5, 0x40, 0x01]);
+    assert!(emu.idle(3, 8, 1).unwrap().is_empty());
+    // One idle cycle executed LDM 5 only: the next instruction is at 1, ACC=5.
+    let next = emu.step_instruction(Inputs::default()).unwrap();
+    assert_eq!((next.state.pc, next.opcode, next.state.acc), (1, 0x40, 5));
+    assert!(emu.idle(3, 8, 1481).unwrap().is_empty());
+    assert!(emu.idle(7, 0, 1).is_err());
+}

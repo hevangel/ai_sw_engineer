@@ -6,6 +6,10 @@
 
 Reference listing: *Busicom 141-PF Calculator, annotated disassembly rel. 1.0.1* (Busicom 141-PF Replication Project, CC BY-NC-SA 2.5), `$AI_HW_ENGINEER/system/busicom_141pf/spec/reference/Busicom-141PF-Calculator_asm_rel-1-0-1.txt`. Read for algorithms and data layout; nothing from it is copied into this MIT-licensed tree.
 
+Without the hardware checkout, `bash fetch.sh [out.bin]` extracts the same
+1280 bytes from the pinned `external/busicom/src/lib.rs` array and checks the
+SHA-256 above (output gitignored).
+
 To place a copy here (gitignored):
 
 ```bash

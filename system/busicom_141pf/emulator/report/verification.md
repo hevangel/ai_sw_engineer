@@ -165,3 +165,38 @@ stays at 4096 bytes, SHA-256
 
 Not run: the RTL primary executor on the fixed image, and a sweep that starts a
 print at every cycle of a drum revolution (the deterministic test for this race).
+
+---
+
+# Verification - 2026-11-29 (completion plan: sweep, sharded corpus, gate)
+
+Linux (Amazon Linux 2023), 8 cores, cargo 1.92.0, original ROM extracted by
+`firmware/original/fetch.sh` from `external/busicom` (SHA-256 `c6af325d...ceb7`
+checked). Base `ce69d2d`. Plan: `plans/completion_plan.md`.
+
+| Check | Result |
+| --- | --- |
+| `emulator/scripts/gate.sh` (build, test, fmt, clippy, manual, random, sweep) | All PASS, 147 s with other jobs running; `compiled` checks SKIP (no image) |
+| `cargo test --release` | 6 debug tests (new `idle_runs_single_machine_cycles_without_a_key`), 3 replay tests pass; 3 ROM-gated tests ignored |
+| `platform/scripts/run_sharded.sh` on the 42 manual examples, `compare.sh` | PASS 42/42, 846 lines, exact order, 4 s |
+| `run_sharded.sh` on the 1000-program corpus, `compare_oracle.py` | PASS 1000/1000 (4438 steps, 5325 rows, 1244 lamp checkpoints), 86 s on 8 cores |
+| `examples/drum_sweep` example 4-2, original ROM, stride 37 (1041 offsets over one drum revolution) | pass=1041 fail=0, 38 s |
+| `examples/drum_sweep` example 1-1, same | pass=1041 fail=0, 104 s |
+
+Not run, with reasons:
+
+- **Full stride-1 sweep** (38506 offsets): background processes were ended by
+  the sandbox when the launching command returned; foreground runs of this
+  length were interrupted.
+- **RTL primary executor** (`run_image.sh primary`): the script only looked for
+  `design/intel_4004`; ai_hw_engineer now has `design/intel_mcs4/intel_4004`.
+  The script now accepts both. Verilator 5.48 (pip, Perl `FindBin` supplied by
+  `PERL5LIB`) was interrupted twice during verilation, so the fix is untested end
+  to end.
+- **Compiled firmware** (`--ram 16`): the i4004 LLVM tools were not built (build
+  interrupted), so no image exists. The `compiled-*` gate checks, the sweep on
+  the compiled image and the sweep on the pre-fix image (`4b40580^`, which
+  should fail at some offset) are unrun. `toolchain/verify.sh` step 6/6 is
+  added but not executed.
+- `tests/random_replay.rs` and `replay.rs` ROM-gated tests were not rerun; the
+  sharded CLI replay covers the same corpus.

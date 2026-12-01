@@ -32,6 +32,10 @@ against the hardware project's RTL (see its oracle README).
   the platform README. This is deterministic reference pacing, not a physical
   motor simulation or transistor-level timing model.
 
+`Emulator::idle(precision, rounding, cycles)` runs whole machine cycles with no
+key held. The drum-phase sweep uses it to delay the first key by an exact
+number of cycles; it is the same `step_cycle` path as `advance`.
+
 ## Debug contract
 
 `busicom_emulator::debug` steps whole instructions (a two-cycle JCN, FIM, FIN,
