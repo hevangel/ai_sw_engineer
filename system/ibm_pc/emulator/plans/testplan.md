@@ -8,6 +8,7 @@
 | CLI | usage and error exits; `--monitor` over standard input with a stand-in 8 KiB ROM | n/a; the stand-in program's own effect | `cargo test --test cli` |
 | Front-end support vs the originals | the BIOS power-on beep's frequency; every pixel of the DOS boot screen drawn with the character ROM; a breakpoint at the BIOS entry point | the timer divisor read out of the original BIOS; the RTL's recorded screen and the original character ROM's glyphs; the far jump at the BIOS reset vector | `cargo test --release --test frontend_support -- --ignored --nocapture` |
 | Silicon vectors | every single-instruction state and bus-write sequence | the physical chip (SingleStepTests/8086 `e71c68d`) | `cargo test --release --test silicon_vectors -- --ignored --nocapture` |
+| Silicon vectors, 8088 | every single-instruction state and bus-write sequence on the 5150's own CPU type; the chip's clock count per instruction against the board's charged clocks (reported, E-A2) | the physical NMOS 8088 (SingleStepTests/8088 V2 `8c57917`) | `cargo test --release --test silicon_8088 -- --ignored --nocapture` |
 | RTL CPU differential | boundary-biased random states, expected values from this core | the hardware project's 8086 RTL (Verilator, in Docker) | `scripts/rtl_diff.sh [cases_per_encoding] [seed]` |
 | RTL system replay | unchanged BIOS + PC DOS 1.00 + typed DOS and BASIC session: screens and drive B image | the hardware project's IBM PC RTL (`Vibm_pc`) | `cargo test --release --test replay -- --ignored --nocapture` |
 | Original image | other copyrighted software, supplied by the user | recorded RTL transcripts | planned |
@@ -32,6 +33,24 @@ script, so the "accepted" count (566,721) is directly comparable to the RTL's.
 Undefined flags are masked with the corpus's own `flags-mask`; vectors the RTL
 excludes as non-normal encodings run as "extended" and are reported separately.
 Filters: `I8086_OPS=00,F6` (hex opcodes), `I8086_SHOW=n` (failures shown per opcode).
+
+## Silicon vectors, 8088: where they come from
+
+The 8086 corpus above was captured from an 80C86; the 5150 carries an NMOS 8088, whose
+8-bit bus changes every clock count. `tests/silicon_8088.rs` runs the SingleStepTests/8088
+V2 corpus (AMD D8088 dated 1982, MIT licence, about 900 MB, not committed).
+`scripts/fetch_8088_vectors.py DIR` downloads it at commit `8c57917` and checks every file
+against the git blob id the pinned tree lists for it (`oracle/silicon_8088_v2.blobs`, taken
+from the tree listing, not from a download); then `export I8088_VECTORS=DIR`.
+
+The selection is the 8086 harness's: encodings the corpus marks other than `normal`
+(alias, undocumented, undefined) run as "extended" and are reported separately, and
+undefined flags are masked with the corpus's `flags-mask`. Half the vectors start with a
+full prefetch queue; their instruction bytes are also in RAM at CS:IP, so the
+instruction-level core runs every vector as is. State is asserted. Clocks are reported,
+not asserted: the chip's count is the length of the cycle trace (queue First Byte to the
+next instruction's First Byte), the model's is `4 * bus bytes + 2` (E-A2). Filters:
+`I8088_OPS=00,F6.4` (file stems), `I8088_SHOW=n`.
 
 ## RTL CPU differential
 

@@ -6,7 +6,7 @@
 //! paper end, 4 select, 3 ERROR inverted); 37Ah the control port (bit 0 strobe, 1 auto feed,
 //! 2 INIT inverted, 3 select in, 4 IRQ 7 enable), written and read back in its low five bits.
 //!
-//! ASSUMPTION (spec E-A13): the printer accepts every byte at once. Its status is not busy,
+//! ASSUMPTION (spec E-A15): the printer accepts every byte at once. Its status is not busy,
 //! ACK idle, paper present, selected and no error (DFh, the three unused bits reading as 1, as
 //! on the adapter); a byte is taken on the strobe's falling edge (bit 0 written 1 then 0), as
 //! the BIOS INT 17h routine pulses it, and appended to [`Lpt::printed`]. No ACK interrupt is

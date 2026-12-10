@@ -299,7 +299,7 @@ impl Machine {
         }
     }
 
-    /// Fit the IBM printer adapter at 378h with an always-ready printer (spec E-A13); what it
+    /// Fit the IBM printer adapter at 378h with an always-ready printer (spec E-A15); what it
     /// prints is in `board.lpt` (`printed`). It stays fitted across [`Machine::reset`], emptied.
     pub fn attach_printer(&mut self) {
         self.board.lpt = Some(crate::lpt::Lpt::new());
