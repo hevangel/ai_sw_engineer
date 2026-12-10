@@ -3,7 +3,7 @@
 //! and MartyPC. The 5150 has an 8088, so this is the corpus of the chip the
 //! machine actually carries; `silicon_vectors.rs` runs the 80C86 corpus.
 //!
-//! The vectors are not part of this repository (about 900 MB, MIT licence).
+//! The vectors are not part of this repository (727 MB, MIT licence).
 //! `scripts/fetch_8088_vectors.py DIR` downloads them at the pinned commit and
 //! checks every SHA-256 against `oracle/silicon_8088_v2.sha256`; then
 //! `export I8088_VECTORS=DIR`. See `plans/testplan.md`.

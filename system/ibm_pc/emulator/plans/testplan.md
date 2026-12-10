@@ -38,7 +38,7 @@ Filters: `I8086_OPS=00,F6` (hex opcodes), `I8086_SHOW=n` (failures shown per opc
 
 The 8086 corpus above was captured from an 80C86; the 5150 carries an NMOS 8088, whose
 8-bit bus changes every clock count. `tests/silicon_8088.rs` runs the SingleStepTests/8088
-V2 corpus (AMD D8088 dated 1982, MIT licence, about 900 MB, not committed).
+V2 corpus (AMD D8088 dated 1982, MIT licence, 727 MB, not committed).
 `scripts/fetch_8088_vectors.py DIR` downloads it at commit `8c57917` and checks every file
 against the git blob id the pinned tree lists for it (`oracle/silicon_8088_v2.blobs`, taken
 from the tree listing, not from a download); then `export I8088_VECTORS=DIR`.

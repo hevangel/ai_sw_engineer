@@ -26,6 +26,10 @@ of other emulators: [inventory.md](inventory.md).
 - Physical-chip instruction vectors: [SingleStepTests/8086](https://github.com/SingleStepTests/8086)
   at commit `e71c68d215a6bb8c356bd4cb3842de3bef345ca9` (Daniel Balsom; generated with
   ArduinoX86 on an Intel P80C86A-2; MIT licence). Not stored here.
+- Physical-chip vectors of the 5150's own CPU type: [SingleStepTests/8088](https://github.com/SingleStepTests/8088)
+  V2 at commit `8c57917bdb99550f4e3a1f90cef0d0f499f6aaf9` (Daniel Balsom; generated with
+  Arduino8088 on an AMD D8088 NMOS 8088 dated 1982; MIT licence), with a per-clock bus
+  trace for every instruction. Not stored here; `scripts/fetch_8088_vectors.py`.
 - Original firmware and disk: `../original/provenance.md`.
 
 ## Chip cores and dependencies
@@ -47,7 +51,8 @@ Decision E1: write every core here instead of depending on `external/martypc`.
 MartyPC is the secondary oracle, and an emulator sharing its code would not be an
 independent check. The oracles are:
 
-- the **physical chip**, through the vectors above (ground truth for instructions);
+- the **physical chip**, through the vectors above (ground truth for instructions; the 8088
+  corpus is also the ground truth for clocks per instruction, E-A2);
 - the **RTL** in `$AI_HW_ENGINEER` (`design/intel_8086` for the CPU, `system/ibm_pc`
   for the whole machine, running the same unchanged firmware and disk);
 - **MartyPC**, read as the reference for behavior the vectors do not cover (E-A5).
@@ -193,7 +198,7 @@ timing, and undocumented NMOS behavior beyond the vector corpus.
 | ID | Assumption | Why the docs don't settle it | How it is validated |
 |---|---|---|---|
 | E-A1 | RAM and CGA memory power up zero-filled | the 5150 RAM contents at power-on are undefined; the BIOS memory test writes before reading | the original BIOS passes POST and boots DOS with zero fill; the RTL makes the same choice |
-| E-A2 | Time is per instruction: no prefetch queue, no clock counts; an instruction costs 4 clocks per bus byte plus 2. Code written one to four bytes ahead of `IP` is seen immediately, where the chip's queue would still hold the old bytes | the manual describes the queue but not a cycle-exact contract; the reference RTL also does not match original EU timing | silicon vectors compare state and bus writes, not timing; the BIOS and DOS timeouts and tick counts work (DOS session matches the RTL); no code relies on the stale bytes |
+| E-A2 | Time is per instruction: no prefetch queue, no clock counts; an instruction costs 4 clocks per bus byte plus 2. Code written one to four bytes ahead of `IP` is seen immediately, where the chip's queue would still hold the old bytes | the manual describes the queue but not a cycle-exact contract; the reference RTL also does not match original EU timing | silicon vectors compare state and bus writes, not timing; the BIOS and DOS timeouts and tick counts work (DOS session matches the RTL); no code relies on the stale bytes. **Measured against the physical 8088** (`tests/silicon_8088.rs`, 2,629,461 accepted vectors, 2026-12-10): the charged clocks equal the chip's in 4.5% of instructions and are within 2 clocks in 44.4%; mean error 12.6 clocks on a chip mean of 28.7. The largest gaps are `REP` string instructions (the chip takes about twice the charged clocks), word `MUL`/`IMUL`/`DIV`/`IDIV` and shifts or rotates by CL (chip 131-166 clocks, charged 21-52); pushes and pops of segment registers are within 2 |
 | E-A3 | The interrupt shadow (one instruction with interrupts and traps deferred) follows STI, MOV/POP of a segment register, and IRET | Intel documents it for segment loads and STI; for IRET the hardware project's spec says so and the manual is silent | not covered by single-instruction vectors; `tests/cpu_programs.rs` checks the STI case; IRET stays an assumption until a silicon trace or MartyPC cross-check |
 | E-A4 | WAIT never waits (the TEST pin is not modeled) | no coprocessor on the 5150 board model | none needed until an 8087 is modeled |
 | E-A5 | A REP/REPNE prefix on MUL or IMUL negates the product (as it does the IDIV quotient) | undocumented; the vector corpus has no REP-prefixed MUL/IMUL | MartyPC's microcode-level core does the same (`external/martypc`, `cpu_808x/execute_fn.rs`); the RTL does not, see `report/verification.md` and the failure note of 2026-10-25 |

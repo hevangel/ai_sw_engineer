@@ -9,7 +9,7 @@ git blob SHA-1 the pinned commit's tree lists for it
     cargo test --release --test silicon_8088 -- --ignored --nocapture
 
 Files already present with the right blob id are not downloaded again.
-About 900 MB. Run with python3 -I. Standard library only.
+About 730 MB. Run with python3 -I. Standard library only.
 """
 
 import hashlib

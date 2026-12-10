@@ -275,3 +275,16 @@ Issue hevangel/ai_sw_engineer#28: the pieces the browser front end (`../web`, is
 | `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings` | clean |
 
 What this does not show: the beep's length and any timing-dependent sound match the instruction-level timing, not the chip; text frames are checked against the RTL's characters, not against a captured image of a real CGA monitor.
+
+## Seventeenth record: the physical 8088's vectors and clock counts (2026-12-10)
+
+Issue hevangel/ai_sw_engineer#28. Corpus from `scripts/fetch_8088_vectors.py` (SingleStepTests/8088 V2 at `8c57917`, 323 files and `metadata.json`, every file equal to the git blob id in `oracle/silicon_8088_v2.blobs`); firmware from `scripts/fetch_reference.py` (every SHA-256 matched `original/provenance.md`); toolchain `cargo 1.97.0`.
+
+| Command | Result |
+|---|---|
+| `I8088_VECTORS=... cargo test --release --test silicon_8088 -- --ignored --nocapture` | **2,629,461 of 2,629,461 accepted vectors pass** (registers, written memory, bus-ordered memory and I/O writes; undefined flags masked by the corpus's `flags-mask`), and all 367,500 extended ones (alias, undocumented, undefined encodings); 10,039 excluded for the undocumented segment-register field, as in the 8086 harness. 102 s |
+| the same run, clocks (reported, not asserted) | against the chip's clocks per instruction, the board's `4 * bus bytes + 2` (E-A2) is exact for **4.5%** of instructions and within 2 clocks for **44.4%**; mean error 12.6 clocks on a chip mean of 28.7 (empty queue at start: 7.4% exact, 60.9% within 2; full queue: 1.5%, 28.0%). Worst: `REP` string instructions (A4-AF, chip mean 227-804, charged about half), word `MUL`/`IMUL`/`DIV`/`IDIV` (F7.4-F7.7: chip mean 131-166 clocks, charged 21-52) and shifts or rotates by CL (D2, D3: chip mean 148-158, charged 21-27). Best: `PUSH` of a register or segment register (mean error 0.5) |
+| `I8088_VECTORS=... IBM_PC_ROMS=... cargo test --release --no-fail-fast -- --include-ignored` | 93 pass; 2 fail only for inputs not in this container: the stress matrix (`I8086_STRESS_OBJECTS`) and the 80C86 corpus (`silicon_vectors`; the CPU core is unchanged since it last passed) |
+| `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings` | clean |
+
+What this does not show: cycle-level agreement. The core is still instruction-level, so the bus traces in the corpus are used only for the order and values of writes; the clock figures measure how far E-A2 is from the chip, and are the baseline for a cycle-level bus and prefetch-queue model. Code that times itself in loops (sound, delays without the timer) runs at the charged speed, not the chip's.

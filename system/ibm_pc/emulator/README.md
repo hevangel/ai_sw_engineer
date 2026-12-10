@@ -10,7 +10,9 @@ and runs typed DOS and BASIC sessions. The screens, and the written drive B imag
 the hardware project's RTL for a 20-step session (boot, date, `DIR`, `CHKDSK`, ROM and
 disk BASIC, `FORMAT B:`, `COPY`, and BASIC drawing in both CGA graphics modes, compared by
 video-memory hash). The CPU core passes all 566,721 physical-chip vectors
-the RTL passes. The speaker, text frames drawn with the original CGA character ROM, and a
+the RTL passes, and all 2,629,461 normal-encoding vectors of a physical NMOS 8088 (the
+5150's own CPU type; plus 367,500 alias and undocumented ones). Timing is per instruction
+(spec E-A2): measured against that 8088, the charged clocks match in 4.5% of instructions. The speaker, text frames drawn with the original CGA character ROM, and a
 debugger (breakpoints, step, trace, registers, memory; `--monitor`) are in; the interactive
 graphical front end is the browser build in [`../web`](../web/README.md); compiled
 `llvm-i8086` titles run under DOS ([chkdsk](../chkdsk/README.md)). Contract and limits:
@@ -25,7 +27,7 @@ graphical front end is the browser build in [`../web`](../web/README.md); compil
 | `src/debug.rs` | breakpoints, step, trace, registers, memory dump, the `--monitor` command loop |
 | `src/session.rs`, `keys.rs`, `sha256.rs` | session scripts and transcripts, text to scan codes, image fingerprints |
 | `src/main.rs` | the `ibm_pc-emulator` command line |
-| `tests/` | `cpu_programs`, `devices`, `cli`, `replay` (RTL transcripts), `silicon_vectors` (physical-chip corpus), `frontend_support` (beep, character ROM, debugger against the originals) |
+| `tests/` | `cpu_programs`, `devices`, `cli`, `replay` (RTL transcripts), `silicon_vectors` (80C86 corpus), `silicon_8088` (NMOS 8088 corpus, with clock counts), `frontend_support` (beep, character ROM, debugger against the originals) |
 | `oracle/transcripts/` | screens and drive hashes recorded from the RTL (`scripts/rtl_oracle.sh`) |
 | `examples/rtl_fuzz.rs`, `rtl/tb_diff.cpp`, `scripts/rtl_diff.sh` | CPU differential fuzz against the RTL |
 | `examples/bringup.rs` | boot the ROMs and print the screen, for bring-up |
@@ -81,6 +83,11 @@ cargo test --release --manifest-path system/ibm_pc/emulator/Cargo.toml --test fr
 # 566,721 physical-chip vectors (needs the hardware project's cached corpus)
 cargo test --release --manifest-path system/ibm_pc/emulator/Cargo.toml \
   --test silicon_vectors -- --ignored --nocapture
+
+# physical NMOS 8088 vectors: state asserted, clocks reported (727 MB, about 2 minutes)
+python3 -I system/ibm_pc/emulator/scripts/fetch_8088_vectors.py ~/vectors8088
+I8088_VECTORS=~/vectors8088 cargo test --release --manifest-path system/ibm_pc/emulator/Cargo.toml \
+  --test silicon_8088 -- --ignored --nocapture
 
 # CPU differential fuzz against the RTL (needs Docker and ai-hw-engineer:latest)
 RUST_TOOLCHAIN=1.99.1 system/ibm_pc/emulator/scripts/rtl_diff.sh 1500 7
