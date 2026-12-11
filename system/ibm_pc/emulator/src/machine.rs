@@ -3,11 +3,12 @@
 //! clock that ties them together (`../platform/memory_map.md`, `io_map.md`).
 //!
 //! Time is counted in CPU clocks (4.772727 MHz). The core runs instruction by
-//! instruction, so each instruction is charged four clocks per byte moved on
-//! the bus (the 8088's 8-bit bus is its bottleneck) plus two for the execution
-//! unit (ASSUMPTION (spec E-A2): instruction-level timing). The timer runs at
-//! a quarter of that clock.
+//! instruction; the board records what each instruction did on the bus and
+//! [`crate::timing`] charges the clocks a physical 8088 takes for it, with the
+//! prefetch queue and bus cycles modeled clock by clock (ASSUMPTION (spec
+//! E-A2)). The timer runs at a quarter of that clock.
 
+use crate::biu::BusKind;
 use crate::cga::Cga;
 use crate::cpu::{Bus, Cpu, Step};
 use crate::dma::{Dma, Kind};
@@ -16,6 +17,7 @@ use crate::pic::Pic;
 use crate::pit::Pit;
 use crate::ppi::{Keyboard, Ppi};
 use crate::speaker::Speaker;
+use crate::timing::{EuLog, Timing};
 
 pub const CGA_BASE: u32 = 0xB8000;
 pub const CGA_SIZE: usize = 0x4000;
@@ -63,7 +65,8 @@ pub struct Board {
     /// CPU clocks since reset.
     pub clock: u64,
     pit_phase: u64,
-    bus_bytes: u64,
+    /// What the current instruction did on the bus, for the cycle model.
+    log: EuLog,
     /// The first [`IO_LOG_LIMIT`] OUTs since reset: (port, value).
     pub io_log: Vec<(u16, u8)>,
     nmi: bool,
@@ -92,7 +95,7 @@ impl Board {
             nmi_enabled: false,
             clock: 0,
             pit_phase: 0,
-            bus_bytes: 0,
+            log: EuLog::default(),
             io_log: Vec::new(),
             nmi: false,
             forced_intr: None,
@@ -189,13 +192,30 @@ impl Board {
 
 impl Bus for Board {
     fn read(&mut self, addr: u32) -> u8 {
-        self.bus_bytes += 1;
+        self.log.transfer(BusKind::MemRead);
         self.mem_read(addr)
     }
 
+    fn fetch(&mut self, addr: u32) -> u8 {
+        let v = self.mem_read(addr);
+        self.log.fetch(v);
+        v
+    }
+
     fn write(&mut self, addr: u32, value: u8) {
-        self.bus_bytes += 1;
+        self.log.transfer(BusKind::MemWrite);
         self.mem_write(addr, value);
+    }
+
+    fn word_transfer(&mut self) {
+        self.log.word();
+    }
+
+    fn control_transfer(&mut self) {
+        self.log.jump();
+    }
+    fn eu_operand(&mut self, value: u32) {
+        self.log.operand(value);
     }
 
     fn nmi_pending(&self) -> bool {
@@ -211,7 +231,8 @@ impl Bus for Board {
     }
 
     fn inta(&mut self) -> u8 {
-        self.bus_bytes += 2;
+        self.log.transfer(BusKind::Inta);
+        self.log.transfer(BusKind::Inta);
         match self.forced_intr.take() {
             Some(v) => v,
             None => self.pic.ack(),
@@ -219,7 +240,7 @@ impl Bus for Board {
     }
 
     fn port_in(&mut self, port: u16) -> u8 {
-        self.bus_bytes += 1;
+        self.log.transfer(BusKind::IoRead);
         // The planar decodes A9:A5; higher address bits are aliases.
         let p = port & 0x3FF;
         match p {
@@ -250,7 +271,7 @@ impl Bus for Board {
     }
 
     fn port_out(&mut self, port: u16, value: u8) {
-        self.bus_bytes += 1;
+        self.log.transfer(BusKind::IoWrite);
         if self.io_log.len() < IO_LOG_LIMIT {
             self.io_log.push((port, value));
         }
@@ -286,6 +307,8 @@ pub struct Machine {
     pub cpu: Cpu,
     pub board: Board,
     pub instructions: u64,
+    /// The cycle model of the bus interface unit (spec E-A2).
+    pub timing: Timing,
 }
 
 impl Machine {
@@ -296,6 +319,7 @@ impl Machine {
             cpu: Cpu::new(),
             board: Board::new(ram_kib),
             instructions: 0,
+            timing: Timing::default(),
         }
     }
 
@@ -353,6 +377,7 @@ impl Machine {
         self.board.fdc.disks = disks;
         self.board.speaker.capture = capture;
         self.instructions = 0;
+        self.timing = Timing::default();
     }
 
     /// Copy bytes into RAM at a physical address. Host loading is explicit.
@@ -418,12 +443,12 @@ impl Machine {
     }
 
     pub fn step(&mut self) -> Step {
-        let before = self.board.bus_bytes;
+        self.board.log.clear();
         let step = self.cpu.step(&mut self.board);
-        let bytes = self.board.bus_bytes - before;
         let dt = match step {
+            // The halted 8088 idles until an interrupt arrives.
             Step::Halted => 16,
-            _ => 4 * bytes + 2,
+            _ => self.timing.clocks(&self.board.log).0.max(1),
         };
         self.board.advance(dt);
         self.board.service_dma();

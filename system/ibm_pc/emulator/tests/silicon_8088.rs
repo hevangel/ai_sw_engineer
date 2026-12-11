@@ -15,14 +15,17 @@
 //!   flags are masked with the corpus's own `flags-mask`. The selection is the
 //!   one `silicon_vectors.rs` uses: encodings the corpus marks other than
 //!   `normal` are run as "extended" and reported separately.
-//! - **Clocks** (reported, not asserted): the chip's clock count for the
-//!   instruction (the length of its cycle trace, from the queue's First Byte
-//!   to the next instruction's First Byte) against the clocks the board
-//!   charges, `4 * bus bytes + 2` (ASSUMPTION spec E-A2). This measures the
-//!   timing approximation; it is not a pass/fail gate.
+//! - **Clocks** (reported, not asserted): the cycle model (`biu.rs`,
+//!   `timing.rs`, ASSUMPTION spec E-A2) runs on what the core recorded, from
+//!   the vector's queue state (full or empty), and is compared with the
+//!   chip's cycle trace clock by clock (T-state, bus status, queue
+//!   operation) and in total (from the queue's First Byte to the next
+//!   instruction's First Byte). It is not a pass/fail gate.
 //!
 //! Run: `cargo test --release --test silicon_8088 -- --ignored --nocapture`
-//! Filters: `I8088_OPS=00,01,F6` (hex opcode files), `I8088_SHOW=n` (failures shown).
+//! Filters: `I8088_OPS=00,01,F6` (hex opcode files), `I8088_SHOW=n` (failures
+//! shown), `I8088_TRACE_SHOW=n` (first clock-trace differences per file),
+//! `I8088_OPS_SHOW=1` (the model's program for each difference shown).
 
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -30,7 +33,9 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Read;
 use std::path::PathBuf;
+use system_emulator::biu::{Biu, BusKind, Clock, QueueOp, TState};
 use system_emulator::cpu::{Bus, Cpu, Step};
+use system_emulator::timing::{EuLog, Timing};
 
 #[derive(Deserialize)]
 struct State {
@@ -73,13 +78,12 @@ struct TestBus {
     writes: Vec<(u32, u8)>,
     io_reads: VecDeque<u8>,
     unlisted_reads: u32,
-    /// Bytes moved on the bus, counted the way `Board` counts them.
-    bus_bytes: u64,
+    /// What the instruction did, for the cycle model.
+    log: EuLog,
 }
 
-impl Bus for TestBus {
-    fn read(&mut self, addr: u32) -> u8 {
-        self.bus_bytes += 1;
+impl TestBus {
+    fn mem(&mut self, addr: u32) -> u8 {
         match self.ram.get(&addr) {
             Some(v) => *v,
             None => {
@@ -88,18 +92,134 @@ impl Bus for TestBus {
             }
         }
     }
+}
+
+impl Bus for TestBus {
+    fn read(&mut self, addr: u32) -> u8 {
+        self.log.transfer(BusKind::MemRead);
+        self.mem(addr)
+    }
+    fn fetch(&mut self, addr: u32) -> u8 {
+        let v = self.mem(addr);
+        self.log.fetch(v);
+        v
+    }
     fn write(&mut self, addr: u32, value: u8) {
-        self.bus_bytes += 1;
+        self.log.transfer(BusKind::MemWrite);
         self.ram.insert(addr, value);
         self.writes.push((addr, value));
     }
     fn port_in(&mut self, _port: u16) -> u8 {
-        self.bus_bytes += 1;
+        self.log.transfer(BusKind::IoRead);
         self.io_reads.pop_front().unwrap_or(0)
     }
     fn port_out(&mut self, port: u16, value: u8) {
-        self.bus_bytes += 1;
+        self.log.transfer(BusKind::IoWrite);
         self.writes.push(((1 << 20) | u32::from(port), value));
+    }
+    fn word_transfer(&mut self) {
+        self.log.word();
+    }
+    fn control_transfer(&mut self) {
+        self.log.jump();
+    }
+    fn eu_operand(&mut self, value: u32) {
+        self.log.operand(value);
+    }
+}
+
+/// The cycle model's result for one vector.
+struct Timed {
+    clocks: u64,
+    /// Every clock's T-state, bus status and queue status equal the chip's.
+    trace_exact: bool,
+    /// The delay table had a measured row for this instruction's shape.
+    measured: bool,
+    /// First differing clock, for the report.
+    diff: Option<String>,
+}
+
+fn tstate_name(t: TState) -> &'static str {
+    match t {
+        TState::T1 => "T1",
+        TState::T2 => "T2",
+        TState::T3 => "T3",
+        TState::T4 => "T4",
+        TState::Ti => "Ti",
+    }
+}
+
+fn status_name(s: Option<BusKind>) -> &'static str {
+    match s {
+        None => "PASV",
+        Some(BusKind::Code) => "CODE",
+        Some(BusKind::MemRead) => "MEMR",
+        Some(BusKind::MemWrite) => "MEMW",
+        Some(BusKind::IoRead) => "IOR",
+        Some(BusKind::IoWrite) => "IOW",
+        Some(BusKind::Inta) => "INTA",
+    }
+}
+
+fn queue_name(q: QueueOp) -> &'static str {
+    match q {
+        QueueOp::Idle => "-",
+        QueueOp::First => "F",
+        QueueOp::Subsequent => "S",
+        QueueOp::Flush => "E",
+    }
+}
+
+/// Run the cycle model on what the core recorded and compare clock by clock.
+fn time_case(case: &Case, log: &EuLog) -> Timed {
+    let biu = if case.initial.queue.is_empty() {
+        Biu::cold()
+    } else {
+        Biu::warm(case.initial.queue.len())
+    };
+    let mut timing = Timing::new(biu);
+    timing.biu.start_recording();
+    let (clocks, shape) = timing.run(log);
+    let got: Vec<Clock> = timing.biu.take_record();
+    let mut diff = None;
+    for (i, c) in case.cycles.iter().enumerate() {
+        let want_status = if (c.8 == "T1" || c.8 == "T2") && c.7 != "PASV" {
+            c.7.as_str()
+        } else {
+            "PASV"
+        };
+        let ok = got.get(i).is_some_and(|g| {
+            tstate_name(g.t) == c.8
+                && status_name(g.status) == want_status
+                && queue_name(g.queue) == c.9
+        });
+        if !ok {
+            diff = Some(format!(
+                "clock {i}: chip {} {} {}, model {}",
+                c.8,
+                want_status,
+                c.9,
+                got.get(i).map_or("none".to_string(), |g| format!(
+                    "{} {} {}",
+                    tstate_name(g.t),
+                    status_name(g.status),
+                    queue_name(g.queue)
+                ))
+            ));
+            break;
+        }
+    }
+    if diff.is_some() && std::env::var_os("I8088_OPS_SHOW").is_some() {
+        println!("  ops {:?}", system_emulator::timing::program(log).0);
+    }
+    if diff.is_none() && clocks != case.cycles.len() as u64 {
+        diff = Some(format!("{} clocks, chip {}", clocks, case.cycles.len()));
+    }
+    Timed {
+        clocks,
+        trace_exact: diff.is_none(),
+        measured: shape.measured,
+        diff: diff.map(|d| format!("{} [{} {} {}]", d, shape.stem, shape.ea, shape.signature)),
     }
 }
 
@@ -214,9 +334,9 @@ fn classify(case: &Case, meta: &Value) -> (Class, usize) {
     }
 }
 
-/// Run one case. Returns the clocks the board would charge, or a description
-/// of the first state mismatch.
-fn run_case(case: &Case, mask: u16, op: u8, modrm: u8) -> Result<u64, String> {
+/// Run one case. Returns the cycle model's timing, or a description of the
+/// first state mismatch.
+fn run_case(case: &Case, mask: u16, op: u8, modrm: u8) -> Result<Timed, String> {
     let mut cpu = Cpu::new();
     let init = &case.initial.regs;
     cpu.r = [
@@ -232,7 +352,7 @@ fn run_case(case: &Case, mask: u16, op: u8, modrm: u8) -> Result<u64, String> {
         writes: Vec::new(),
         io_reads,
         unlisted_reads: 0,
-        bus_bytes: 0,
+        log: EuLog::default(),
     };
     let step = cpu.step(&mut bus);
     if let Step::Undefined(o) = step {
@@ -310,7 +430,7 @@ fn run_case(case: &Case, mask: u16, op: u8, modrm: u8) -> Result<u64, String> {
             bus.unlisted_reads
         ));
     }
-    Ok(4 * bus.bus_bytes + 2)
+    Ok(time_case(case, &bus.log))
 }
 
 /// Clock statistics for one group of vectors.
@@ -322,11 +442,16 @@ struct Clocks {
     abs_err: u64,
     exact: u64,
     within2: u64,
+    trace_exact: u64,
+    measured: u64,
 }
 
 impl Clocks {
-    fn add(&mut self, chip: u64, model: u64) {
+    fn add(&mut self, chip: u64, timed: &Timed) {
+        let model = timed.clocks;
         let e = chip.abs_diff(model);
+        self.trace_exact += u64::from(timed.trace_exact);
+        self.measured += u64::from(timed.measured);
         self.n += 1;
         self.chip += chip;
         self.model += model;
@@ -337,14 +462,26 @@ impl Clocks {
     fn line(&self) -> String {
         let n = self.n.max(1) as f64;
         format!(
-            "n={} chip mean {:.1} model mean {:.1} mean |err| {:.1} exact {:.1}% within 2 {:.1}%",
+            "n={} chip mean {:.1} model mean {:.1} mean |err| {:.2} clocks exact {:.1}% within 2 {:.1}% trace exact {:.1}% measured shape {:.1}%",
             self.n,
             self.chip as f64 / n,
             self.model as f64 / n,
             self.abs_err as f64 / n,
             100.0 * self.exact as f64 / n,
-            100.0 * self.within2 as f64 / n
+            100.0 * self.within2 as f64 / n,
+            100.0 * self.trace_exact as f64 / n,
+            100.0 * self.measured as f64 / n
         )
+    }
+    fn merge(&mut self, o: &Clocks) {
+        self.n += o.n;
+        self.chip += o.chip;
+        self.model += o.model;
+        self.abs_err += o.abs_err;
+        self.exact += o.exact;
+        self.within2 += o.within2;
+        self.trace_exact += o.trace_exact;
+        self.measured += o.measured;
     }
 }
 
@@ -375,6 +512,11 @@ fn physical_8088_vectors() {
     let mut excluded: BTreeMap<&str, u64> = BTreeMap::new();
     let mut per_file: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     let mut shown: HashMap<String, usize> = HashMap::new();
+    let trace_show: usize = std::env::var("I8088_TRACE_SHOW")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let mut trace_shown: HashMap<String, usize> = HashMap::new();
     let (mut cold, mut warm) = (Clocks::default(), Clocks::default());
     let mut clocks_per_file: BTreeMap<String, Clocks> = BTreeMap::new();
 
@@ -413,16 +555,29 @@ fn physical_8088_vectors() {
                 (Err(_), false) => ext_fail += 1,
             }
             match &result {
-                Ok(model) => {
+                Ok(timed) => {
                     entry.0 += 1;
                     if accepted {
                         let chip = case.cycles.len() as u64;
                         let prefetched = !case.initial.queue.is_empty();
-                        if prefetched { &mut warm } else { &mut cold }.add(chip, *model);
+                        if prefetched { &mut warm } else { &mut cold }.add(chip, timed);
                         clocks_per_file
                             .entry(stem.clone())
                             .or_default()
-                            .add(chip, *model);
+                            .add(chip, timed);
+                        if let Some(d) = &timed.diff {
+                            let n = trace_shown.entry(stem.clone()).or_default();
+                            if *n < trace_show {
+                                *n += 1;
+                                println!(
+                                    "TRACE {}:{} {} q{}: {d}",
+                                    stem,
+                                    case.idx,
+                                    case.name,
+                                    case.initial.queue.len()
+                                );
+                            }
+                        }
                     }
                 }
                 Err(e) => {
@@ -446,18 +601,13 @@ fn physical_8088_vectors() {
             println!("  {k}: {f} fail / {} total", p + f);
         }
     }
-    println!("\nclocks per file, accepted vectors that pass (chip vs 4*bus bytes+2):");
+    println!("\nclocks per file, accepted vectors that pass (chip vs the cycle model):");
     for (k, c) in &clocks_per_file {
         println!("  {k:>5}: {}", c.line());
     }
     let mut all = Clocks::default();
     for c in [&cold, &warm] {
-        all.n += c.n;
-        all.chip += c.chip;
-        all.model += c.model;
-        all.abs_err += c.abs_err;
-        all.exact += c.exact;
-        all.within2 += c.within2;
+        all.merge(c);
     }
     println!("clocks, empty queue at start: {}", cold.line());
     println!("clocks, full queue at start:  {}", warm.line());

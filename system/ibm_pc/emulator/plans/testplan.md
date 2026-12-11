@@ -48,9 +48,19 @@ The selection is the 8086 harness's: encodings the corpus marks other than `norm
 undefined flags are masked with the corpus's `flags-mask`. Half the vectors start with a
 full prefetch queue; their instruction bytes are also in RAM at CS:IP, so the
 instruction-level core runs every vector as is. State is asserted. Clocks are reported,
-not asserted: the chip's count is the length of the cycle trace (queue First Byte to the
-next instruction's First Byte), the model's is `4 * bus bytes + 2` (E-A2). Filters:
-`I8088_OPS=00,F6.4` (file stems), `I8088_SHOW=n`.
+not asserted: the cycle model (E-A2) runs from the vector's queue state on what the core
+recorded and is compared with the chip's trace every clock (T-state, bus status, queue
+operation) and in total (queue First Byte to the next instruction's First Byte). The
+line per file gives clocks exact, within 2, trace exact and "measured shape" (a table
+row or formula matched, not the nearest-row fallback). Filters: `I8088_OPS=00,F6.4`
+(file stems), `I8088_SHOW=n`, `I8088_TRACE_SHOW=n`, `I8088_OPS_SHOW=1`.
+
+The delay table `src/timing_8088.tsv` is generated from the same corpus with
+`node scripts/timing/build_table.js $I8088_VECTORS > src/timing_8088.tsv` (Node.js; about
+two minutes). `scripts/timing/sim.js` is the bus model with the rules of `src/biu.rs`,
+`infer.js` fits the delay before each event of one vector, and `flushconf.json` holds
+where each control transfer suspends prefetch. Regenerate after any BIU rule change and
+keep the two models identical.
 
 ## RTL CPU differential
 

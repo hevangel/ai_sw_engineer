@@ -151,8 +151,15 @@ ST0 = 80h. The command, execution and result phases, interrupts, and the DMA dat
 follow the datasheet; head step, rotation and byte times are fixed. A drive reads and
 writes only with a disk inserted and its motor on.
 
-**Time** (E-A2, E-A11): the board clock counts CPU clocks (4.772727 MHz). An instruction
-costs 4 clocks per byte moved on the bus plus 2; HLT idles 16 clocks per step. The timer
+**Time** (E-A2, E-A11): the board clock counts CPU clocks (4.772727 MHz). Each
+instruction is charged the clocks of a cycle model of the 8088: the bus interface unit
+(`src/biu.rs`: four-byte prefetch queue, T1-T4 bus cycles, code fetches against
+execution-unit transfers, suspension and flush on a control transfer) runs the
+execution unit's program for the instruction (`src/timing.rs`: the delay before each
+queue read and transfer, from a table measured on the physical 8088, `src/timing_8088.tsv`,
+and from fitted formulas where the delay depends on data: shifts by CL, `CWD`,
+`AAA`/`AAS`, `AAD`, `AAM`, `MUL`, `IMUL`, `DIV`, `IDIV` and the divide error). HLT idles
+16 clocks per step. The timer
 runs at a quarter of the clock. The CGA frame is 79,545 clocks with vertical retrace in
 the last 6,545 and horizontal blanking from clock 240 of each 303-clock line.
 
@@ -198,7 +205,7 @@ timing, and undocumented NMOS behavior beyond the vector corpus.
 | ID | Assumption | Why the docs don't settle it | How it is validated |
 |---|---|---|---|
 | E-A1 | RAM and CGA memory power up zero-filled | the 5150 RAM contents at power-on are undefined; the BIOS memory test writes before reading | the original BIOS passes POST and boots DOS with zero fill; the RTL makes the same choice |
-| E-A2 | Time is per instruction: no prefetch queue, no clock counts; an instruction costs 4 clocks per bus byte plus 2. Code written one to four bytes ahead of `IP` is seen immediately, where the chip's queue would still hold the old bytes | the manual describes the queue but not a cycle-exact contract; the reference RTL also does not match original EU timing | silicon vectors compare state and bus writes, not timing; the BIOS and DOS timeouts and tick counts work (DOS session matches the RTL); no code relies on the stale bytes. **Measured against the physical 8088** (`tests/silicon_8088.rs`, 2,629,461 accepted vectors, 2026-12-10): the charged clocks equal the chip's in 4.5% of instructions and are within 2 clocks in 44.4%; mean error 12.6 clocks on a chip mean of 28.7. The largest gaps are `REP` string instructions (the chip takes about twice the charged clocks), word `MUL`/`IMUL`/`DIV`/`IDIV` and shifts or rotates by CL (chip 131-166 clocks, charged 21-52); pushes and pops of segment registers are within 2 |
+| E-A2 | Clocks come from a cycle model of the 8088 (Time, above) run on what the instruction-level core reports (instruction bytes, bus transfers, word pairs, control transfers, data operands). The model's rules and delays are fitted to the physical 8088's cycle traces, not taken from a documented contract. Where no measured row matches an instruction's shape (rare `REP` counts, unmeasured encodings) the nearest measured row is used. Instruction bytes are still read from memory as executed: code written one to four bytes ahead of `IP` is seen immediately, where the chip's queue would still hold the old bytes | the manual describes the queue but not a cycle-exact contract; the reference RTL also does not match original EU timing | **Measured against the physical 8088** (`tests/silicon_8088.rs`, 2,629,461 accepted vectors, 2026-12-11): the model's clock count equals the chip's for 99.9% of instructions and its whole clock trace (T-state, bus status, queue operation every clock) for 99.9%; mean error 0.01 clocks on a chip mean of 28.7 (the `4 * bus bytes + 2` rule it replaces: 4.5% exact, mean error 12.6). Below 99%: `MOVS`, `CMPS`, `LODS`, `SCAS` (69-89%, mostly their `REP` forms; the full-queue and empty-queue starts of some need different delays), `CALL FAR` through memory (FF.5, 91.5%), `MOV r/m, imm` (C6/C7, 93%). The BIOS and DOS oracle sessions still match; no code relies on the stale bytes |
 | E-A3 | The interrupt shadow (one instruction with interrupts and traps deferred) follows STI, MOV/POP of a segment register, and IRET | Intel documents it for segment loads and STI; for IRET the hardware project's spec says so and the manual is silent | not covered by single-instruction vectors; `tests/cpu_programs.rs` checks the STI case; IRET stays an assumption until a silicon trace or MartyPC cross-check |
 | E-A4 | WAIT never waits (the TEST pin is not modeled) | no coprocessor on the 5150 board model | none needed until an 8087 is modeled |
 | E-A5 | A REP/REPNE prefix on MUL or IMUL negates the product (as it does the IDIV quotient) | undocumented; the vector corpus has no REP-prefixed MUL/IMUL | MartyPC's microcode-level core does the same (`external/martypc`, `cpu_808x/execute_fn.rs`); the RTL does not, see `report/verification.md` and the failure note of 2026-10-25 |

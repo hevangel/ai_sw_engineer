@@ -11,8 +11,9 @@ the hardware project's RTL for a 20-step session (boot, date, `DIR`, `CHKDSK`, R
 disk BASIC, `FORMAT B:`, `COPY`, and BASIC drawing in both CGA graphics modes, compared by
 video-memory hash). The CPU core passes all 566,721 physical-chip vectors
 the RTL passes, and all 2,629,461 normal-encoding vectors of a physical NMOS 8088 (the
-5150's own CPU type; plus 367,500 alias and undocumented ones). Timing is per instruction
-(spec E-A2): measured against that 8088, the charged clocks match in 4.5% of instructions. The speaker, text frames drawn with the original CGA character ROM, and a
+5150's own CPU type; plus 367,500 alias and undocumented ones). Clocks come from a
+cycle model of the 8088's prefetch queue and bus (spec E-A2): measured against that 8088,
+the charged clocks and the whole clock-by-clock bus trace match for 99.9% of instructions. The speaker, text frames drawn with the original CGA character ROM, and a
 debugger (breakpoints, step, trace, registers, memory; `--monitor`) are in; the interactive
 graphical front end is the browser build in [`../web`](../web/README.md); compiled
 `llvm-i8086` titles run under DOS ([chkdsk](../chkdsk/README.md)). Contract and limits:
@@ -20,7 +21,8 @@ graphical front end is the browser build in [`../web`](../web/README.md); compil
 
 | Path | Contents |
 |---|---|
-| `src/cpu.rs` | `Cpu`: instruction-level 8088 core; `Bus` trait (byte-wide memory, I/O, NMI/INTR) |
+| `src/cpu.rs` | `Cpu`: instruction-level 8088 core; `Bus` trait (byte-wide memory, I/O, NMI/INTR, timing hooks) |
+| `src/biu.rs`, `timing.rs`, `timing_8088.tsv` | the cycle model: prefetch queue and bus cycles; per-instruction execution-unit delays measured on the physical 8088 |
 | `src/machine.rs` | `Machine`/`Board`: memory map, I/O decode, clock, interrupt wiring, DMA service |
 | `src/pic.rs`, `pit.rs`, `ppi.rs`, `dma.rs`, `fdc.rs`, `cga.rs` | the peripherals; `ppi.rs` also holds the keyboard; `cga.rs` also draws text and graphics frames and PPM |
 | `src/speaker.rs` | the speaker gate (timer 2 AND port B bit 1), PCM resampling, WAV |
@@ -30,6 +32,7 @@ graphical front end is the browser build in [`../web`](../web/README.md); compil
 | `tests/` | `cpu_programs`, `devices`, `cli`, `replay` (RTL transcripts), `silicon_vectors` (80C86 corpus), `silicon_8088` (NMOS 8088 corpus, with clock counts), `frontend_support` (beep, character ROM, debugger against the originals) |
 | `oracle/transcripts/` | screens and drive hashes recorded from the RTL (`scripts/rtl_oracle.sh`) |
 | `examples/rtl_fuzz.rs`, `rtl/tb_diff.cpp`, `scripts/rtl_diff.sh` | CPU differential fuzz against the RTL |
+| `scripts/timing/` | regenerates `timing_8088.tsv` from the 8088 corpus (Node.js) |
 | `examples/bringup.rs` | boot the ROMs and print the screen, for bring-up |
 | `original/provenance.md` | the copyrighted firmware and disk the tests read, with SHA-256s |
 

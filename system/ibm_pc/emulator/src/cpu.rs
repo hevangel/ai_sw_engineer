@@ -3,9 +3,11 @@
 //! One call to [`Cpu::step`] executes one instruction (all prefixes, and all
 //! iterations of a `REP` string instruction unless an interrupt arrives) or
 //! takes one interrupt. Memory and I/O go through [`Bus`] one byte at a time,
-//! the way the 8088's 8-bit bus sees them. Execution-unit clock counts, the
-//! four-byte prefetch queue and bus-cycle timing are not modeled
-//! (ASSUMPTION (spec E-A2): instruction-level timing).
+//! the way the 8088's 8-bit bus sees them. The core itself does not count
+//! clocks: it reports what each instruction did through the [`Bus`] timing
+//! hooks, and the cycle model (`biu.rs`, `timing.rs`) turns that into clocks
+//! (ASSUMPTION (spec E-A2)). Instruction bytes are read from memory when
+//! executed, not from a modeled prefetch queue.
 //!
 //! The behavior follows Intel's *8086 Family User's Manual* and is checked
 //! against the physical-chip vectors in `tests/silicon_vectors.rs`, including
@@ -63,6 +65,16 @@ pub trait Bus {
     fn inta(&mut self) -> u8 {
         0
     }
+    /// Timing hook: the next two transfers are one word transfer (two byte
+    /// cycles back to back on the 8088's 8-bit bus).
+    fn word_transfer(&mut self) {}
+    /// Timing hook: this instruction transfers control, so the prefetch
+    /// queue is flushed.
+    fn control_transfer(&mut self) {}
+    /// Timing hook: an operand that sets how long the execution unit works
+    /// (the shift count of a shift by CL; the inputs of CWD, AAA/AAS,
+    /// AAD/AAM, multiply and divide), reported in order.
+    fn eu_operand(&mut self, _value: u32) {}
 }
 
 /// Outcome of one [`Cpu::step`].
@@ -199,6 +211,7 @@ impl Cpu {
     }
 
     fn rd16<B: Bus>(&self, b: &mut B, seg: usize, off: u16) -> u16 {
+        b.word_transfer();
         let lo = self.rd8(b, seg, off);
         let hi = self.rd8(b, seg, off.wrapping_add(1));
         u16::from(lo) | (u16::from(hi) << 8)
@@ -209,6 +222,7 @@ impl Cpu {
     }
 
     fn wr16<B: Bus>(&self, b: &mut B, seg: usize, off: u16, v: u16) {
+        b.word_transfer();
         self.wr8(b, seg, off, v as u8);
         self.wr8(b, seg, off.wrapping_add(1), (v >> 8) as u8);
     }
@@ -411,12 +425,16 @@ impl Cpu {
     /// Enter interrupt `vector`; the return address is the current CS:IP.
     fn interrupt<B: Bus>(&mut self, b: &mut B, vector: u8) {
         let at = u32::from(vector) * 4;
-        let lo = |b: &mut B, a: u32| u16::from(b.read(a)) | (u16::from(b.read(a + 1)) << 8);
+        let lo = |b: &mut B, a: u32| {
+            b.word_transfer();
+            u16::from(b.read(a)) | (u16::from(b.read(a + 1)) << 8)
+        };
         let new_ip = lo(b, at);
         let new_cs = lo(b, at + 2);
         let (flags, cs, ip) = (self.flags(), self.s[CS], self.ip);
         self.push(b, flags);
         self.push(b, cs);
+        b.control_transfer();
         self.push(b, ip);
         self.flags &= !(IF | TF);
         self.s[CS] = new_cs;
@@ -523,7 +541,12 @@ impl Cpu {
                 self.inhibit = true;
             }
             0x27 | 0x2F => self.daa_das(op == 0x2F),
-            0x37 | 0x3F => self.aaa_aas(op == 0x3F),
+            0x37 | 0x3F => {
+                // An adjusting AAA/AAS is a clock shorter.
+                let adjust = self.reg8(0) & 0x0F > 9 || self.flag(AF);
+                b.eu_operand(u32::from(adjust));
+                self.aaa_aas(op == 0x3F);
+            }
             0x40..=0x47 => {
                 let i = (op & 7) as usize;
                 self.r[i] = self.incdec(self.r[i], true, false);
@@ -550,6 +573,7 @@ impl Cpu {
             0x60..=0x7F => {
                 let d = self.fetch8(b) as i8 as u16;
                 if self.condition(op & 0xF) {
+                    b.control_transfer();
                     self.ip = self.ip.wrapping_add(d);
                 }
             }
@@ -557,13 +581,15 @@ impl Cpu {
                 let w = op & 1 != 0;
                 let m = self.modrm(b);
                 let loc = self.loc(m);
+                // The 8088 reads the memory operand before taking the
+                // immediate from the queue.
+                let a = self.get(b, loc, w);
                 let c = match op {
                     0x81 => self.fetch16(b),
                     0x83 => self.fetch8(b) as i8 as u16,
                     _ => u16::from(self.fetch8(b)),
                 };
                 let c = if w { c } else { c & 0xFF };
-                let a = self.get(b, loc, w);
                 let r = self.alu(m.reg, a, c, w);
                 if m.reg != 7 {
                     self.put(b, loc, w, r);
@@ -629,11 +655,15 @@ impl Cpu {
                 self.r.swap(0, i);
             }
             0x98 => self.r[AX] = self.r[AX] as u8 as i8 as u16,
-            0x99 => self.r[DX] = if self.r[AX] & 0x8000 != 0 { 0xFFFF } else { 0 },
+            0x99 => {
+                b.eu_operand(u32::from(self.r[AX]));
+                self.r[DX] = if self.r[AX] & 0x8000 != 0 { 0xFFFF } else { 0 };
+            }
             0x9A => {
                 let (off, seg) = (self.fetch16(b), self.fetch16(b));
                 let (cs, ip) = (self.s[CS], self.ip);
                 self.push(b, cs);
+                b.control_transfer();
                 self.push(b, ip);
                 self.s[CS] = seg;
                 self.ip = off;
@@ -695,10 +725,14 @@ impl Cpu {
             // 0xC0/0xC1 alias RET, 0xC8/0xC9 alias RETF on the 8086.
             0xC0 | 0xC2 => {
                 let n = self.fetch16(b);
+                b.control_transfer();
                 self.ip = self.pop(b);
                 self.r[SP] = self.r[SP].wrapping_add(n);
             }
-            0xC1 | 0xC3 => self.ip = self.pop(b),
+            0xC1 | 0xC3 => {
+                b.control_transfer();
+                self.ip = self.pop(b);
+            }
             0xC4 | 0xC5 => {
                 let m = self.modrm(b);
                 let loc = self.loc(m);
@@ -724,11 +758,13 @@ impl Cpu {
             }
             0xC8 | 0xCA => {
                 let n = self.fetch16(b);
+                b.control_transfer();
                 self.ip = self.pop(b);
                 self.s[CS] = self.pop(b);
                 self.r[SP] = self.r[SP].wrapping_add(n);
             }
             0xC9 | 0xCB => {
+                b.control_transfer();
                 self.ip = self.pop(b);
                 self.s[CS] = self.pop(b);
             }
@@ -743,6 +779,7 @@ impl Cpu {
                 }
             }
             0xCF => {
+                b.control_transfer();
                 self.ip = self.pop(b);
                 self.s[CS] = self.pop(b);
                 let f = self.pop(b);
@@ -755,6 +792,9 @@ impl Cpu {
                 let m = self.modrm(b);
                 let loc = self.loc(m);
                 let count = if op >= 0xD2 { self.r[CX] as u8 } else { 1 };
+                if op >= 0xD2 {
+                    b.eu_operand(u32::from(count));
+                }
                 let v = self.get(b, loc, w);
                 let r = self.shift(m.reg, v, count, w);
                 self.put(b, loc, w, r);
@@ -762,6 +802,8 @@ impl Cpu {
             0xD4 => {
                 let base = self.fetch8(b);
                 let al = self.reg8(0);
+                b.eu_operand(u32::from(al));
+                b.eu_operand(u32::from(base));
                 if let Some(quotient) = al.checked_div(base) {
                     self.set_reg8(4, quotient);
                     self.set_reg8(0, al % base);
@@ -778,6 +820,7 @@ impl Cpu {
             }
             0xD5 => {
                 let base = self.fetch8(b);
+                b.eu_operand(u32::from(base));
                 let v = self.reg8(4).wrapping_mul(base).wrapping_add(self.reg8(0));
                 self.set_reg8(0, v);
                 self.set_reg8(4, 0);
@@ -817,6 +860,7 @@ impl Cpu {
                     }
                 };
                 if take {
+                    b.control_transfer();
                     self.ip = self.ip.wrapping_add(d);
                 }
             }
@@ -827,6 +871,9 @@ impl Cpu {
                 } else {
                     self.r[DX]
                 };
+                if w {
+                    b.word_transfer();
+                }
                 if op & 2 == 0 {
                     let lo = b.port_in(port);
                     let hi = if w {
@@ -849,20 +896,24 @@ impl Cpu {
             0xE8 => {
                 let d = self.fetch16(b);
                 let ip = self.ip;
+                b.control_transfer();
                 self.push(b, ip);
                 self.ip = self.ip.wrapping_add(d);
             }
             0xE9 => {
                 let d = self.fetch16(b);
+                b.control_transfer();
                 self.ip = self.ip.wrapping_add(d);
             }
             0xEA => {
                 let (off, seg) = (self.fetch16(b), self.fetch16(b));
+                b.control_transfer();
                 self.s[CS] = seg;
                 self.ip = off;
             }
             0xEB => {
                 let d = self.fetch8(b) as i8 as u16;
+                b.control_transfer();
                 self.ip = self.ip.wrapping_add(d);
             }
             0xF4 => self.halted = true,
@@ -973,8 +1024,18 @@ impl Cpu {
                 let r = self.alu(5, 0, v, w);
                 self.put(b, loc, w, r);
             }
-            4 | 5 => self.mul(m.reg == 5, v, w),
-            _ => self.div(b, m.reg == 7, v, w),
+            4..=7 => {
+                // Multiply and divide take as long as their operands say.
+                b.eu_operand(u32::from(self.r[AX]));
+                b.eu_operand(u32::from(self.r[DX]));
+                b.eu_operand(u32::from(v));
+                if m.reg < 6 {
+                    self.mul(m.reg == 5, v, w);
+                } else {
+                    self.div(b, m.reg == 7, v, w);
+                }
+            }
+            _ => unreachable!(),
         }
     }
 
@@ -1070,6 +1131,7 @@ impl Cpu {
             2 => {
                 let target = self.get(b, loc, true);
                 let ip = self.ip;
+                b.control_transfer();
                 self.push(b, ip);
                 self.ip = target;
             }
@@ -1081,12 +1143,18 @@ impl Cpu {
                 if m.reg == 3 {
                     let (cs, ip) = (self.s[CS], self.ip);
                     self.push(b, cs);
+                    b.control_transfer();
                     self.push(b, ip);
+                } else {
+                    b.control_transfer();
                 }
                 self.s[CS] = seg;
                 self.ip = off;
             }
-            4 => self.ip = self.get(b, loc, true),
+            4 => {
+                self.ip = self.get(b, loc, true);
+                b.control_transfer();
+            }
             _ => {
                 let mut v = self.get(b, loc, true);
                 if matches!(loc, Loc::Reg(i) if usize::from(i) == SP) {

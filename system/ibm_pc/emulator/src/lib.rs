@@ -6,6 +6,7 @@
 //! screen; [`debug`] holds breakpoints, traces and the monitor. See
 //! `spec/spec.md` for the contract and its limits.
 
+pub mod biu;
 pub mod cga;
 pub mod cpu;
 pub mod debug;
@@ -20,3 +21,4 @@ pub mod ppi;
 pub mod session;
 pub mod sha256;
 pub mod speaker;
+pub mod timing;
