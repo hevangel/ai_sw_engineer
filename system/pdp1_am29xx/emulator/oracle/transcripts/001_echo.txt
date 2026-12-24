@@ -1,0 +1,7 @@
+# image: images/echo.rim (images/echo.pdp1). Typed text is echoed by tyi/tyo
+# until carriage return. Expected output: the Am29xx RTL (ai_hw_engineer
+# system/pdp1_am29xx, Vpdp1_am29xx --kbd, same text) typewriter codes, printed
+# by that repository's host/fiodec.py typewriter model.
+# typed: b'Hello, PDP-1 (a+b)=c x|y\r'
+> 48 65 6c 6c 6f 2c 20 50 44 50 2d 31 20 28 61 2b 62 29 3d 63 20 78 7c 79 0d
+< 48 65 6c 6c 6f 2c 20 50 44 50 2d 31 20 28 61 2b 62 29 3d 63 20 78 7c 79 0d 0a

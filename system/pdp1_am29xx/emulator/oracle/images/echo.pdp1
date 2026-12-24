@@ -1,0 +1,22 @@
+; Keyboard echo: wait for program flag 1 (set by each keystroke), read the
+; code with tyi, print it with tyo, until a carriage return (077); then halt.
+; Assembled with ai_hw_engineer's scripts/pdp1asm.py.
+.org 0
+        jmp main
+.org 0o100
+cr:     .word 0o77
+.org 0o200
+main:   clf 1
+wait:   szf 1           ; flag 1 still clear: keep waiting
+        jmp got
+        jmp wait
+got:    clf 1
+        tyi
+        tyo
+        dio code
+        lac code
+        sad cr
+        jmp end
+        jmp wait
+end:    hlt
+code:   .word 0

@@ -1,0 +1,27 @@
+[package]
+name = "pdp1_am29xx-emulator"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic Rust system emulator for pdp1_am29xx"
+license = "MIT"
+publish = false
+
+[lib]
+# Fixed crate name so main.rs and tests stay identical across systems.
+name = "system_emulator"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pdp1_am29xx-emulator"
+path = "src/main.rs"
+
+# Host crate: `std` is allowed. Pin any chip-core dependency by path to a
+# submodule in external/ (never edit it in place) and record it in spec/spec.md.
+[[bin]]
+name = "pdp1-tape"
+path = "src/bin/pdp1_tape.rs"
+
+[dependencies]
+
+[profile.test]
+opt-level = 2
