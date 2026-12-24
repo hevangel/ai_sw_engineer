@@ -1,0 +1,7 @@
+# image: images/tty.rim (images/tty.pdp1, copied from ai_hw_engineer
+# system/pdp1_am29xx/tests/tty.pdp1): prints all 62 typewriter codes in both
+# cases with case and ribbon shifts, then halts. Expected output: the RTL's
+# typewriter codes printed by ai_hw_engineer host/fiodec.py; test_tty.py there
+# checks that text against SIMH's typewriter.
+>
+< 20 31 32 33 34 35 36 37 38 39 0c 30 2f 73 74 75 76 77 78 79 7a 2c 09 40 6a 6b 6c 6d 6e 6f 70 71 72 2d 29 5c 28 61 62 63 64 65 66 67 68 69 2e 08 0d 0a 20 22 27 7e 23 21 26 3c 3e 5e 60 3f 53 54 55 56 57 58 59 5a 3d 09 5f 4a 4b 4c 4d 4e 4f 50 51 52 2b 5d 7c 5b 41 42 43 44 45 46 47 48 49 2a 08 0d 0a 61 62 0d 0a
