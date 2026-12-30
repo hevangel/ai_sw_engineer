@@ -39,3 +39,15 @@
 	path = external/rea
 	url = https://github.com/morluto/rea.git
 	shallow = true
+[submodule "external/iz80"]
+	path = external/iz80
+	url = https://github.com/ivanizag/iz80.git
+	shallow = true
+[submodule "external/iz-cpm"]
+	path = external/iz-cpm
+	url = https://github.com/ivanizag/iz-cpm.git
+	shallow = true
+[submodule "external/llvm-z80"]
+	path = external/llvm-z80
+	url = https://github.com/llvm-z80/llvm-z80.git
+	shallow = true
