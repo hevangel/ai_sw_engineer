@@ -15,6 +15,7 @@ One folder per historical machine. Each holds the machine's `platform/` (memory 
 | IBM PS/2 Model 30 | 1987 | Intel 8086 | `llvm-i8086` | — | — | [ibm_ps2_model30/](ibm_ps2_model30/) (compiler profile, ai_sw_engineer#60: six images run on 86Box's Model 30 under the original BIOS and PC DOS 3.30) |
 | Commodore 64 | 1982 | MOS 6510 | `llvm-mos6502` | `design/mos_6502` (CPU only) | — | planned |
 | Apple IIe | 1983 | MOS 6502 (65C02 from 1985 Enhanced IIe) | `llvm-mos6502` | `design/apple_iie_mmu`, `apple_iie_iou`, `apple_iie_pal` | — | planned |
+| CP/M 2.2 | 1979 (CP/M 1.0: 1974) | Zilog Z80 | `llvm-z80` | — (no CP/M machine; oracle is external/iz-cpm on iz80) | — (smoke program in llvm-z80/rust/smoke) | [cpm/](cpm/) (scaffolded 2027-01-01; Rust `.COM` spike-qualified on iz-cpm) |
 | Nintendo Entertainment System | 1983 (Famicom) / 1985 (NES) | Ricoh 2A03 (6502 core, no decimal mode) | `llvm-mos6502` | `design/mos_6502` (CPU only) | — | planned |
 
 Year sources: dates follow the [Computer History Museum timeline](https://www.computerhistory.org/timeline/computers/) and the system overview each `system/<name>/README.md` cites; month-level claims are made only in those READMEs with their sources. Where `ai_hw_engineer` has only a CPU core, the whole-machine oracle comes from a third-party emulator in `external/` until the machine is built there.
